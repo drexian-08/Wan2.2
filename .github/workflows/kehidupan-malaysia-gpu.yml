@@ -1,0 +1,71 @@
+name: Generate Kehidupan Kita (Wan2.2)
+
+on:
+  workflow_dispatch:
+    inputs:
+      overwrite:
+        description: Regenerate all scene clips
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    # This job MUST run on the RunPod GPU machine registered as a
+    # GitHub Actions self-hosted runner with the labels below.
+    runs-on: [self-hosted, linux, x64, gpu]
+    timeout-minutes: 1440
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Check GPU
+        run: |
+          set -euxo pipefail
+          nvidia-smi
+          python3 --version
+          ffmpeg -version
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ffmpeg git-lfs libgl1 libglib2.0-0
+          git lfs install
+
+      - name: Install Python dependencies
+        run: |
+          python3 -m pip install --upgrade pip setuptools wheel
+          grep -v -E '^[[:space:]]*flash_attn([<=>].*)?$' requirements.txt > /tmp/wan2-requirements.txt
+          python3 -m pip install -r /tmp/wan2-requirements.txt
+          python3 -m pip install flash-attn --no-build-isolation
+          python3 -m pip install edge-tts "huggingface_hub[cli]"
+
+      - name: Download Wan2.2 TI2V-5B weights
+        run: |
+          if [ ! -f ./Wan2.2-TI2V-5B/models_t5_umt5-xxl-enc-bf16.pth ]; then
+            hf download Wan-AI/Wan2.2-TI2V-5B --local-dir ./Wan2.2-TI2V-5B
+          else
+            echo "Model weights already present on the persistent RunPod volume."
+          fi
+
+      - name: Render Malaysian animated short
+        env:
+          OVERWRITE: ${{ inputs.overwrite }}
+        run: |
+          ARGS=()
+          if [ "$OVERWRITE" = "true" ]; then ARGS+=(--overwrite); fi
+          python3 projects/kehidupan-malaysia/generate_film.py \
+            --ckpt-dir ./Wan2.2-TI2V-5B \
+            "${ARGS[@]}"
+
+      - name: Verify final MP4
+        run: |
+          test -s projects/kehidupan-malaysia/output/kehidupan_kita_final.mp4
+          ffprobe -v error -show_entries format=duration,size \
+            -of default=noprint_wrappers=1 \
+            projects/kehidupan-malaysia/output/kehidupan_kita_final.mp4
