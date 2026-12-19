@@ -19,8 +19,12 @@ git lfs install
 
 echo "== Python dependencies =="
 python -m pip install --upgrade pip setuptools wheel
-python -m pip install -r requirements.txt
-python -m pip install edge-tts huggingface_hub[cli]
+# Install the normal dependencies first; flash-attn is installed separately
+# without build isolation so it can see the CUDA-enabled PyTorch in the Pod.
+grep -v -E '^[[:space:]]*flash_attn([<=>].*)?$' requirements.txt > /tmp/wan2-requirements.txt
+python -m pip install -r /tmp/wan2-requirements.txt
+python -m pip install flash-attn --no-build-isolation
+python -m pip install edge-tts "huggingface_hub[cli]"
 
 echo "== Download Wan2.2 TI2V-5B weights =="
 hf download Wan-AI/Wan2.2-TI2V-5B --local-dir ./Wan2.2-TI2V-5B
